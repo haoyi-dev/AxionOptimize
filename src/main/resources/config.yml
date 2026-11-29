@@ -1,0 +1,13 @@
+general:
+  auto-start: false
+  profile: AUTO
+  debug: false
+monitoring:
+  window-ticks: 600
+optimization:
+  automatic: true
+  allow-view-distance: false
+  minimum-view-distance: 6
+  allow-simulation-distance: false
+  minimum-simulation-distance: 6
+  trigger-ms: 45.0
