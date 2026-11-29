@@ -53,6 +53,26 @@ internal object EngineChecks {
         check(!change.improved(better.copy(p99 = 75.0), load))
         check(!change.improved(better, load.copy(players = 19)))
         check(!change.improved(baseline, load))
+        val view = change.copy(world = java.util.UUID.randomUUID())
+        check(view.improved(better, load.copy(chunks = 340)))
+        check(!view.improved(better, load.copy(chunks = 340, players = 1)))
+        check(!view.copy(simulation = true).improved(better, load.copy(chunks = 340)))
+    }
+
+    fun sustainedDrop() {
+        val pressure = TickPressure()
+        var clock = 1L
+        fun tick(ms: Double, target: Double = 20.0): TickStats? {
+            clock += (maxOf(ms, 1000 / target) * 1e6).toLong()
+            return pressure.sample(ms, clock, target)
+        }
+        repeat(80) { check(tick(65.0) == null) }
+        check(tick(65.0) != null)
+        repeat(640) { tick(12.0) }
+        check(pressure.healthyTicks >= 600)
+        repeat(120) { check(tick(70.0, 10.0) == null) }
+        check(tick(400.0) == null)
+        repeat(100) { check(tick(10.0) == null) }
     }
 
     fun flightRecording() {
@@ -82,6 +102,23 @@ internal object EngineChecks {
         check(queue.poll() == null)
     }
 
+    fun allocationEvidence() {
+        val file = java.nio.file.Files.createTempFile("ao-retention", ".jfr")
+        try {
+            jdk.jfr.Recording().use { recording ->
+                recording.enable("jdk.ObjectAllocationSample").withStackTrace().with("throttle", "off")
+                recording.start()
+                val ring = arrayOfNulls<ByteArray>(32)
+                repeat(1024) { ring[it % ring.size] = ByteArray(65536) }
+                recording.stop()
+                recording.dump(file)
+                java.lang.ref.Reference.reachabilityFence(ring)
+            }
+            val report = RetentionReport.read(file)
+            check(report.weights.any { (site, weight) -> site.type == "[B" && weight > 0L })
+        } finally { java.nio.file.Files.deleteIfExists(file) }
+    }
+
     fun profilerShutdown() {
         val profiler = SessionProfiler(Thread.currentThread().threadId(), emptyMap())
         profiler.start()
@@ -99,8 +136,10 @@ internal object EngineChecks {
         storage()
         profilerShutdown()
         regression()
+        sustainedDrop()
         flightRecording()
         queue()
+        allocationEvidence()
     }
 }
 

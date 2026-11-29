@@ -18,8 +18,17 @@ class AxionOptimize : JavaPlugin() {
     private val profiles = setOf("AUTO", "SAFE", "BALANCED", "PERFORMANCE", "CUSTOM")
     private var profile = "AUTO"
     private var debug = false
+    private var lastDecisionLog = 0L
+    private var rescueMode = false
     private var reportTask: org.bukkit.scheduler.BukkitTask? = null
     private var auditing = false
+    private var readingRetention = false
+    private val loaders = LoaderRetention()
+    private var checkingLoaders = false
+    private val leases = org.yuan.axionOptimize.integration.LeaseRegistry { owner, closed, failed ->
+        messages.send(server.consoleSender, "lease-cleanup", mapOf("owner" to owner,
+            "closed" to closed.toString(), "failed" to failed.toString()))
+    }
 
     override fun onEnable() {
         saveDefaultConfig()
@@ -28,6 +37,11 @@ class AxionOptimize : JavaPlugin() {
         // val messages = MessageManager(this)
         messages = MessageManager(this)
         readSettings()
+        leases.start()
+        server.servicesManager.register(org.yuan.axionOptimize.integration.ResourceLeases::class.java,
+            leases, this, org.bukkit.plugin.ServicePriority.Normal)
+        server.pluginManager.registerEvents(leases, this)
+        server.pluginManager.registerEvents(loaders, this)
         server.pluginManager.registerEvents(dashboard, this)
         if (config.getBoolean("general.auto-start")) start()
         messages.log("enabled")
@@ -38,7 +52,7 @@ class AxionOptimize : JavaPlugin() {
         debug = config.getBoolean("general.debug")
     }
 
-    private fun start(): Boolean {
+    private fun start(rescue: Boolean = false): Boolean {
         if (session != null) return false
         val threshold = when (profile) {
             "SAFE" -> 49.0
@@ -48,14 +62,16 @@ class AxionOptimize : JavaPlugin() {
             else -> 46.0
         }
         val active = AdaptiveSession(this, config.getInt("monitoring.window-ticks", 600).coerceIn(100, 2400),
-            profile != "SAFE" && config.getBoolean("optimization.allow-view-distance"),
+            // profile != "SAFE" && config.getBoolean("optimization.allow-view-distance")
+            profile != "SAFE" && (rescue || config.getBoolean("optimization.allow-view-distance")),
             config.getInt("optimization.minimum-view-distance", 6).coerceIn(2, 32), threshold,
-            config.getBoolean("optimization.automatic", true),
-            profile != "SAFE" && config.getBoolean("optimization.allow-simulation-distance"),
+            rescue || config.getBoolean("optimization.automatic", true),
+            profile != "SAFE" && (rescue || config.getBoolean("optimization.allow-simulation-distance")),
             config.getInt("optimization.minimum-simulation-distance", 6).coerceIn(2, 32))
         try {
             active.start()
             session = active
+            rescueMode = rescue
         } catch (failure: RuntimeException) {
             active.stop()
             messages.log("start-failed")
@@ -70,7 +86,13 @@ class AxionOptimize : JavaPlugin() {
         session = null
     }
 
+    internal fun stopIfCurrent(active: AdaptiveSession) {
+        if (session === active) stop()
+    }
+
     override fun onDisable() {
+        server.servicesManager.unregister(leases)
+        leases.shutdown()
         stop()
         dashboard.close()
         history?.close()
@@ -86,8 +108,17 @@ class AxionOptimize : JavaPlugin() {
             "range" to (change.before.toString() + " → " + change.applied), "scope" to (change.world?.toString() ?: "AO"),
             "strategy" to change.strategy,
             "result" to serializer.serialize(messages.render(decision.result))))
-        history?.append(serializer.serialize(line))
-        if (debug) messages.log(decision.result)
+        // history?.append(serializer.serialize(line))
+        val measured = if (decision.beforeRate != null && decision.afterRate != null)
+            line.append(messages.render("rescue-tps", mapOf("before" to decimal(decision.beforeRate), "after" to decimal(decision.afterRate))))
+            else line
+        history?.append(serializer.serialize(measured))
+        // if (debug) messages.log(decision.result)
+        val now = System.nanoTime()
+        if (debug && (lastDecisionLog == 0L || now - lastDecisionLog >= 60_000_000_000L)) {
+            lastDecisionLog = now
+            messages.log(decision.result)
+        }
     }
 
     internal fun nextProfile(): String = profiles.elementAt((profiles.indexOf(profile) + 1) % profiles.size)
@@ -106,6 +137,7 @@ class AxionOptimize : JavaPlugin() {
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<String>): List<String> {
         if (args.size == 1) return commands.filter { allowed(sender, it) && it.startsWith(args[0], true) }
+        if (args.size == 2 && args[0] == "start" && allowed(sender, "start")) return listOf("rescue").filter { it.startsWith(args[1], true) }
         if (args.size == 2 && args[0] == "profile" && allowed(sender, "profile")) return profiles.filter { it.startsWith(args[1], true) }
         return emptyList()
     }
@@ -113,11 +145,23 @@ class AxionOptimize : JavaPlugin() {
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<String>): Boolean {
         val action = args.firstOrNull()?.lowercase(Locale.ROOT) ?: "help"
         fun say(key: String, values: Map<String, String> = emptyMap()) = messages.send(sender, key, values)
-        if (action !in commands || args.size > (if (action in listOf("profile", "debug")) 2 else 1)) say("invalid")
+        // if (action !in commands || args.size > (if (action in listOf("profile", "debug")) 2 else 1))
+        if (action !in commands || args.size > (if (action in listOf("start", "profile", "debug", "leaks")) 2 else 1)) say("invalid")
         else if (!allowed(sender, action)) say("denied")
         else when (action) {
-            "start" -> say(if (session != null) "running" else if (!start()) "start-failed"
-                else if (config.getBoolean("optimization.automatic", true)) "started" else "monitoring")
+            "start" -> {
+                val rescue = args.getOrNull(1)?.equals("rescue", true) == true
+                when {
+                    args.size == 2 && !rescue -> say("invalid")
+                    rescue && profile == "SAFE" -> say("rescue-safe")
+                    session != null && (!rescue || rescueMode) -> say("running")
+                    else -> {
+                        if (session != null) stop()
+                        say(if (!start(rescue)) "start-failed" else if (rescue) "rescue-started"
+                            else if (config.getBoolean("optimization.automatic", true)) "started" else "monitoring")
+                    }
+                }
+            }
             "stop" -> { stop(); say("stopped") }
             "status" -> say(if (session == null) "stopped" else "running")
             "optimize" -> say(if (session?.optimize() == true) "trial" else "no-trial")
@@ -139,10 +183,15 @@ class AxionOptimize : JavaPlugin() {
             "gc" -> Diagnostics.gc().forEach { say("collector", it) }
             "threads" -> say("threads", Diagnostics.threads() + ("locks" to (session?.profiler?.deadlocks?.toString() ?: "—")))
             "leaks" -> {
+                if (args.size == 2) {
+                    if (args[1] == "jfr") retention(sender) else say("invalid")
+                    return true
+                }
                 val retained = session?.profiler?.heap?.retained
                 if (retained == null || retained.first < 2) say("no-data") else
                     say("retained", mapOf("count" to retained.first.toString(), "delta" to decimal(retained.second / 1048576.0)))
                 say("leak-limit")
+                checkLoaders(sender)
             }
             "plugins" -> {
                 val frames = session?.profiler?.hotspots().orEmpty()
@@ -153,6 +202,9 @@ class AxionOptimize : JavaPlugin() {
                 }
             }
             "entities", "chunks" -> {
+                if (action == "entities") session?.let {
+                    say(if (it.spawnPatch) "entity-agent-on" else "entity-agent-off", mapOf("count" to it.effectPatches.toString()))
+                }
                 val counts = session?.chunks
                 if (action == "chunks" && counts != null) say("churn", mapOf("load" to counts.loaded.toString(),
                     "gen" to counts.generated.toString(), "unload" to counts.unloaded.toString()))
@@ -256,6 +308,47 @@ class AxionOptimize : JavaPlugin() {
                     if (rows.isNullOrEmpty()) messages.send(audience, if (rows == null) "audit-failed" else "no-data")
                     rows.orEmpty().forEach { row -> messages.send(audience, "setting",
                         mapOf("file" to row.source, "key" to row.key, "value" to row.value)) }
+                }
+            })
+        })
+    }
+
+    private fun retention(sender: CommandSender) {
+        if (readingRetention) { messages.send(sender, "retention-busy"); return }
+        val recipient = (sender as? Player)?.uniqueId
+        val file = dataFolder.toPath().resolve("retention.jfr")
+        readingRetention = true
+        server.scheduler.runTaskAsynchronously(this, Runnable {
+            val result = try { RetentionReport.read(file) } catch (failure: Exception) { null }
+            if (isEnabled) server.scheduler.runTask(this, Runnable {
+                readingRetention = false
+                val audience = if (recipient == null) server.consoleSender else server.getPlayer(recipient)
+                if (audience != null) {
+                    if (result == null) messages.send(audience, "retention-failed") else {
+                        if (result.weights.isEmpty() && result.roots.isEmpty()) messages.send(audience, "no-data")
+                        for ((site, weight) in result.weights) messages.send(audience, "allocation-site", mapOf(
+                            "type" to site.type, "method" to site.method, "mib" to decimal(weight / 1048576.0)))
+                        for (path in result.roots) messages.send(audience, "retention-path", mapOf("path" to path))
+                        if (result.limited) messages.send(audience, "retention-limited")
+                    }
+                }
+            })
+        })
+    }
+
+    private fun checkLoaders(sender: CommandSender) {
+        if (checkingLoaders) return
+        val recipient = (sender as? Player)?.uniqueId
+        checkingLoaders = true
+        server.scheduler.runTaskAsynchronously(this, Runnable {
+            val findings = try { loaders.threads() } catch (failure: SecurityException) { null }
+            if (isEnabled) server.scheduler.runTask(this, Runnable {
+                checkingLoaders = false
+                val audience = if (recipient == null) server.consoleSender else server.getPlayer(recipient)
+                if (audience != null) {
+                    if (findings == null) messages.send(audience, "loader-denied")
+                    findings.orEmpty().forEach { (owner, thread) -> messages.send(audience, "loader-thread",
+                        mapOf("owner" to owner, "thread" to thread)) }
                 }
             })
         })

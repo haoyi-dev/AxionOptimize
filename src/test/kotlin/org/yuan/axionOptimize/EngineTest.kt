@@ -9,7 +9,9 @@ internal class EngineTest {
     @Test fun boundedHistory() = EngineChecks.storage()
     @Test fun workerShutdown() = EngineChecks.profilerShutdown()
     @Test fun regression() = EngineChecks.regression()
+    @Test fun sustainedDrop() = EngineChecks.sustainedDrop()
     @Test fun flightRecording() = EngineChecks.flightRecording()
     @Test fun boundedQueue() = EngineChecks.queue()
+    @Test fun allocationEvidence() = EngineChecks.allocationEvidence()
 }
 
