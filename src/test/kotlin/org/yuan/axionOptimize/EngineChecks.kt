@@ -10,7 +10,7 @@ internal object EngineChecks {
         for (i in 1..100) ticks.add(i.toDouble())
         val stats = requireNotNull(ticks.snapshot())
         check(stats.mean == 50.5 && stats.median == 50.5 && stats.p95 == 95.0 && stats.p99 == 99.0)
-        check(stats.spikes == 50 && stats.max == 100.0)
+        check(stats.spikes == 50 && stats.max == 100.0 && stats.jitter == 1.0)
         ticks.add(101.0)
         check(ticks.snapshot()?.mean == 51.5 && ticks.size == 100)
     }

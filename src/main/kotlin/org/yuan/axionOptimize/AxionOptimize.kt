@@ -53,8 +53,15 @@ class AxionOptimize : JavaPlugin() {
             config.getBoolean("optimization.automatic", true),
             profile != "SAFE" && config.getBoolean("optimization.allow-simulation-distance"),
             config.getInt("optimization.minimum-simulation-distance", 6).coerceIn(2, 32))
-        session = active
-        active.start()
+        try {
+            active.start()
+            session = active
+        } catch (failure: RuntimeException) {
+            active.stop()
+            messages.log("start-failed")
+            if (debug) logger.log(java.util.logging.Level.WARNING, failure.message, failure)
+            return false
+        }
         return true
     }
 
@@ -109,7 +116,8 @@ class AxionOptimize : JavaPlugin() {
         if (action !in commands || args.size > (if (action in listOf("profile", "debug")) 2 else 1)) say("invalid")
         else if (!allowed(sender, action)) say("denied")
         else when (action) {
-            "start" -> say(if (start()) "started" else "running")
+            "start" -> say(if (session != null) "running" else if (!start()) "start-failed"
+                else if (config.getBoolean("optimization.automatic", true)) "started" else "monitoring")
             "stop" -> { stop(); say("stopped") }
             "status" -> say(if (session == null) "stopped" else "running")
             "optimize" -> say(if (session?.optimize() == true) "trial" else "no-trial")
@@ -122,6 +130,7 @@ class AxionOptimize : JavaPlugin() {
             "memory" -> say("heap", Diagnostics.memory())
             "hardware" -> {
                 say("hardware", Diagnostics.hardware())
+                session?.profiler?.mainCpu?.let { say("main-cpu", mapOf("cpu" to decimal(it))) }
                 session?.profiler?.linux?.let { linux ->
                     say("linux", mapOf("model" to (linux.model ?: "—"), "affinity" to (linux.affinity ?: "—"),
                         "rss" to (linux.rss ?: "—"), "quota" to (linux.quota ?: "—"), "limit" to (linux.memoryLimit ?: "—")))
@@ -207,7 +216,8 @@ class AxionOptimize : JavaPlugin() {
 
     private fun tickValues(stats: TickStats) = mapOf("tps" to decimal(server.tps[0]), "mean" to decimal(stats.mean),
         "median" to decimal(stats.median), "p95" to decimal(stats.p95), "p99" to decimal(stats.p99),
-        "max" to decimal(stats.max), "deviation" to decimal(stats.deviation), "spikes" to stats.spikes.toString())
+        "max" to decimal(stats.max), "deviation" to decimal(stats.deviation), "jitter" to decimal(stats.jitter),
+        "spikes" to stats.spikes.toString())
 
     private fun report(sender: CommandSender) {
         if (reportTask != null) { messages.send(sender, "report-busy"); return }

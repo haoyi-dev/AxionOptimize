@@ -20,6 +20,10 @@ internal class SessionProfiler(private val mainId: Long, private val mainClasses
         private set
     @Volatile var deadlocks: Int? = null
         private set
+    @Volatile var mainCpu: Double? = null
+        private set
+    private var cpuNanos = -1L
+    private var wallNanos = 0L
     @Volatile var failed = false
         private set
 
@@ -29,6 +33,14 @@ internal class SessionProfiler(private val mainId: Long, private val mainClasses
                 try {
                     if (cycle % 40 == 0) {
                         heap.sample()
+                        if (threads.isThreadCpuTimeSupported && threads.isThreadCpuTimeEnabled) {
+                            val now = System.nanoTime()
+                            val cpu = threads.getThreadCpuTime(mainId)
+                            if (cpuNanos >= 0 && cpu >= cpuNanos && now > wallNanos)
+                                mainCpu = (100.0 * (cpu - cpuNanos) / (now - wallNanos)).coerceIn(0.0, 100.0)
+                            wallNanos = now
+                            cpuNanos = cpu
+                        }
                         deadlocks = if (threads.isSynchronizerUsageSupported)
                             threads.findDeadlockedThreads()?.size ?: 0 else threads.findMonitorDeadlockedThreads()?.size ?: 0
                     }
