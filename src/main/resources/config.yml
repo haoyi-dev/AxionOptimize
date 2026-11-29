@@ -1,0 +1,15 @@
+general:
+  auto-start: false
+  profile: AUTO
+  debug: false
+monitoring:
+  window-ticks: 600
+optimization:
+  entity-agent: false
+  experimental-varlong: false
+  automatic: true
+  allow-view-distance: true
+  minimum-view-distance: 6
+  allow-simulation-distance: false
+  minimum-simulation-distance: 6
+  trigger-ms: 45.0

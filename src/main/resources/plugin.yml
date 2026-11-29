@@ -1,0 +1,83 @@
+name: AxionOptimize
+version: '${version}'
+
+main: org.yuan.axionOptimize.AxionOptimize
+api-version: '1.21.1'
+load: STARTUP
+commands:
+  ao:
+    aliases: [axionoptimize]
+    description: Phân tích và tối ưu máy chủ.
+permissions:
+  axionoptimize.admin:
+    default: op
+    children:
+      axionoptimize.start: true
+      axionoptimize.stop: true
+      axionoptimize.status: true
+      axionoptimize.scan: true
+      axionoptimize.optimize: true
+      axionoptimize.report: true
+      axionoptimize.profile: true
+      axionoptimize.hardware: true
+      axionoptimize.memory: true
+      axionoptimize.leaks: true
+      axionoptimize.gc: true
+      axionoptimize.threads: true
+      axionoptimize.plugins: true
+      axionoptimize.chunks: true
+      axionoptimize.entities: true
+      axionoptimize.network: true
+      axionoptimize.config: true
+      axionoptimize.rollback: true
+      axionoptimize.history: true
+      axionoptimize.gui: true
+      axionoptimize.reload: true
+      axionoptimize.debug: true
+      axionoptimize.help: true
+  axionoptimize.start:
+    default: op
+  axionoptimize.stop:
+    default: op
+  axionoptimize.status:
+    default: op
+  axionoptimize.scan:
+    default: op
+  axionoptimize.optimize:
+    default: op
+  axionoptimize.report:
+    default: op
+  axionoptimize.profile:
+    default: op
+  axionoptimize.hardware:
+    default: op
+  axionoptimize.memory:
+    default: op
+  axionoptimize.leaks:
+    default: op
+  axionoptimize.gc:
+    default: op
+  axionoptimize.threads:
+    default: op
+  axionoptimize.plugins:
+    default: op
+  axionoptimize.chunks:
+    default: op
+  axionoptimize.entities:
+    default: op
+  axionoptimize.network:
+    default: op
+  axionoptimize.config:
+    default: op
+  axionoptimize.rollback:
+    default: op
+  axionoptimize.history:
+    default: op
+  axionoptimize.gui:
+    default: op
+  axionoptimize.reload:
+    default: op
+  axionoptimize.debug:
+    default: op
+  axionoptimize.help:
+    default: op

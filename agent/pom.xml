@@ -1,0 +1,57 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>org.yuan</groupId>
+    <artifactId>AxionOptimize-Agent</artifactId>
+    <version>1.0-SNAPSHOT</version>
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <kotlin.version>2.5.0-RC2</kotlin.version>
+    </properties>
+    <dependencies>
+        <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId><version>5.10.3</version><scope>test</scope></dependency>
+        <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>${kotlin.version}</version></dependency>
+        <dependency><groupId>org.ow2.asm</groupId><artifactId>asm-analysis</artifactId><version>9.6</version></dependency>
+    </dependencies>
+    <build>
+        <finalName>AxionOptimize-Agent</finalName>
+        <sourceDirectory>src/main/kotlin</sourceDirectory>
+        <plugins>
+            <plugin>
+                <groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-maven-plugin</artifactId><version>${kotlin.version}</version>
+                <configuration><jvmTarget>21</jvmTarget></configuration>
+                <executions><execution><id>compile</id><phase>compile</phase><goals><goal>compile</goal></goals></execution></executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version>
+                <configuration><release>21</release></configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.2.5</version>
+                <executions><execution><id>verify-agent</id><phase>integration-test</phase><goals><goal>test</goal></goals>
+                    <configuration>
+                        <includes><include>**/AgentIT.java</include></includes>
+                    </configuration>
+                </execution></executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId><artifactId>maven-shade-plugin</artifactId><version>3.5.3</version>
+                <executions><execution><phase>package</phase><goals><goal>shade</goal></goals>
+                    <configuration>
+                        <relocations>
+                            <relocation><pattern>org.objectweb.asm</pattern><shadedPattern>org.yuan.axionOptimize.agent.internal.asm</shadedPattern></relocation>
+                            <relocation><pattern>kotlin</pattern><shadedPattern>org.yuan.axionOptimize.agent.internal.kotlin</shadedPattern></relocation>
+                        </relocations>
+                        <transformers><transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                            <manifestEntries>
+                                <Premain-Class>org.yuan.axionOptimize.agent.OptimizationAgent</Premain-Class>
+                                <Agent-Class>org.yuan.axionOptimize.agent.OptimizationAgent</Agent-Class>
+                                <Can-Retransform-Classes>true</Can-Retransform-Classes>
+                            </manifestEntries>
+                        </transformer></transformers>
+                    </configuration>
+                </execution></executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+
